@@ -1,9 +1,9 @@
-from app.observability import trace
 import logging
 import time
 from functools import lru_cache
 from pinecone import Pinecone, ServerlessSpec
-from app.config import settings
+from app.config import get_settings
+from app.observability import get_langfuse
 
 
 log = logging.getLogger(__name__)
@@ -12,7 +12,7 @@ log = logging.getLogger(__name__)
 @lru_cache(maxsize=1)
 def index():
     """Return an initialized Pinecone index. Safe for repeated requests in one process."""
-    s = settings()
+    s = get_settings()
     if not s.pinecone_api_key:
         raise RuntimeError("PINECONE_API_KEY is missing from .env")
     if not s.pinecone_index_name:
@@ -51,18 +51,33 @@ def index():
 def namespace(tenant):
     return 'tenant-' + tenant
 
-@trace("upsert")
 def upsert(tenant, records):
-    return index().upsert(vectors=records, namespace=namespace(tenant))
+    with get_langfuse().start_as_current_observation(
+        name="save-vectors", input={"tenant": tenant, "count": len(records)}
+    ) as step:
+        # Send 100 at a time, because Pinecone limits the size of one request
+        result = index().upsert(vectors=records, namespace=namespace(tenant), batch_size=100)
+        step.update(output={"saved": result.upserted_count})
+        return result
 
-@trace("search")
+
 def search(tenant, vector, groups, owner, limit=5):
-    acl = {'$or': [{'allowed_groups': {'$in': list(groups)}},
-                   {'owner_sub': {'$eq': owner}}]}
-    result = index().query(vector=vector, top_k=limit, include_metadata=True,
-                           namespace=namespace(tenant), filter=acl)
-    return [{'id': m.id, 'score': m.score, 'metadata': m.metadata or {}}
-            for m in result.matches]
+    # A user can see a chunk if they own it OR are in an allowed group
+    rules = [{'owner_sub': {'$eq': owner}}]
+    if groups:
+        rules.append({'allowed_groups': {'$in': list(groups)}})
+
+    with get_langfuse().start_as_current_observation(
+        name="search-documents", as_type="retriever",
+        input={"tenant": tenant, "groups": list(groups or []), "owner": owner, "limit": limit},
+    ) as step:
+        result = index().query(vector=vector, top_k=limit, include_metadata=True,
+                               namespace=namespace(tenant), filter={'$or': rules})
+        matches = [{'id': m.id, 'score': m.score, 'metadata': m.metadata or {}}
+                   for m in result.matches]
+        step.update(output=matches)
+        return matches
+
 
 def delete_document(tenant, ids):
     if ids:

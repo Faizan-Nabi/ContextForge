@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     bedrock_chat_model: str
     embed_dim: int
     pinecone_api_key: str
+    pinecone_index_name: str = "contextforge"
     pinecone_index_host: str
     pinecone_cloud: str
     pinecone_region: str
