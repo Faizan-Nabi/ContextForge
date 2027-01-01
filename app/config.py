@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     database_url: str
     langfuse_secret_key: str
     langfuse_public_key: str 
+    langfuse_base_url: str
+    langfuse_environment: str = "development"  # use "production" when deployed
     max_upload_bytes: int = 10485760  # 10 MB
     min_relevance:float = 0.25
     hitl_enabled: bool = True
