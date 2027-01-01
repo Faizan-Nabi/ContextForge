@@ -71,8 +71,7 @@ def search(tenant, vector, groups, owner, limit=5):
         name="search-documents", as_type="retriever",
         input={"tenant": tenant, "groups": list(groups or []), "owner": owner, "limit": limit},
     ) as step:
-        result = index().query(vector=vector, top_k=limit, include_metadata=True,
-                               namespace=namespace(tenant), filter={'$or': rules})
+        result = index().query(vector=vector, top_k=limit, include_metadata=True,mnamespace=namespace(tenant), filter={'$or': rules})
         matches = [{'id': m.id, 'score': m.score, 'metadata': m.metadata or {}}
                    for m in result.matches]
         step.update(output=matches)
